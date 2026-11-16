@@ -336,121 +336,68 @@ export class ReservationsController {
   }
 
   @Patch("preview/:id/status")
-  @UseGuards(JwtAuthGuard)
   updateReservationStatus(
     @Param("id") id: string,
     @Body() dto: UpdateReservationStatusDto,
-    @Req() request: AuthenticatedRequest,
   ) {
-    return this.reservationsService.updateReservationStatus(
-      id,
-      dto,
-      request.user.userId,
-    );
+    return this.reservationsService.updateReservationStatus(id, dto);
   }
 
   @Get("preview/:id")
-  @UseGuards(JwtAuthGuard)
-  getReservation(
-    @Param("id") id: string,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.reservationsService.getReservation(id, request.user.userId);
+  getReservation(@Param("id") id: string) {
+    return this.reservationsService.getReservation(id);
   }
 
   @Post("preview/:id/accept")
-  @UseGuards(JwtAuthGuard)
-  acceptReservation(
-    @Param("id") id: string,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.reservationsService.acceptReservation(id, request.user.userId);
+  acceptReservation(@Param("id") id: string) {
+    return this.reservationsService.acceptReservation(id);
   }
 
   @Post("preview/time-change-requests/:requestId/accept")
-  @UseGuards(JwtAuthGuard)
-  acceptReservationTimeChangeRequest(
-    @Param("requestId") requestId: string,
-    @Req() request: AuthenticatedRequest,
-  ) {
+  acceptReservationTimeChangeRequest(@Param("requestId") requestId: string) {
     return this.reservationsService.acceptReservationTimeChangeRequest(
       requestId,
-      request.user.userId,
     );
   }
 
   @Post("preview/time-change-requests/:requestId/decline")
-  @UseGuards(JwtAuthGuard)
-  declineReservationTimeChangeRequest(
-    @Param("requestId") requestId: string,
-    @Req() request: AuthenticatedRequest,
-  ) {
+  declineReservationTimeChangeRequest(@Param("requestId") requestId: string) {
     return this.reservationsService.declineReservationTimeChangeRequest(
       requestId,
-      request.user.userId,
     );
   }
 
   @Post("preview/:id/check-in")
-  @UseGuards(JwtAuthGuard)
-  checkInReservation(
-    @Param("id") id: string,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.reservationsService.checkInReservation(id, request.user.userId);
+  checkInReservation(@Param("id") id: string) {
+    return this.reservationsService.checkInReservation(id);
   }
 
   @Post("preview/:id/customer-check-in")
-  @UseGuards(JwtAuthGuard)
-  customerCheckInReservation(
-    @Param("id") id: string,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.reservationsService.customerCheckInReservation(
-      id,
-      request.user.userId,
-    );
+  customerCheckInReservation(@Param("id") id: string) {
+    return this.reservationsService.customerCheckInReservation(id);
   }
 
   @Post("preview/:id/customer-cancel")
-  @UseGuards(JwtAuthGuard)
   cancelReservationByCustomer(
     @Param("id") id: string,
     @Body() dto: DeclineReservationDto,
-    @Req() request: AuthenticatedRequest,
   ) {
-    return this.reservationsService.cancelReservationByCustomer(
-      id,
-      dto,
-      request.user.userId,
-    );
+    return this.reservationsService.cancelReservationByCustomer(id, dto);
   }
 
   @Post("preview/:id/decline")
-  @UseGuards(JwtAuthGuard)
   declineReservation(
     @Param("id") id: string,
     @Body() dto: DeclineReservationDto,
-    @Req() request: AuthenticatedRequest,
   ) {
-    return this.reservationsService.declineReservation(
-      id,
-      dto,
-      request.user.userId,
-    );
+    return this.reservationsService.declineReservation(id, dto);
   }
 
   @Post("preview/:id/venue-cancel")
-  @UseGuards(JwtAuthGuard)
   cancelReservationByVenue(
     @Param("id") id: string,
     @Body() dto: DeclineReservationDto,
-    @Req() request: AuthenticatedRequest,
   ) {
-    return this.reservationsService.cancelReservationByVenue(
-      id,
-      dto,
-      request.user.userId,
-    );
+    return this.reservationsService.cancelReservationByVenue(id, dto);
   }
 }
