@@ -2308,9 +2308,30 @@ export class ReservationsService implements OnModuleDestroy {
       await this.notifyDueCustomerCheckInReminders(updated.venueId);
     }
 
-    await this.declineCompetingPendingReservations(
-      competingPendingReservations.map((item) => item.id),
+    // Re-read after the accepted reservation is committed. This also catches
+    // pending requests created while payment capture/acceptance was in flight.
+    const pendingAfterAcceptance = await this.findBlockingReservations(
+      updated.venueId,
+      updated.timeSlotStart,
+      updated.timeSlotEnd,
+      {
+        tableId: updated.tableId,
+        tableLabel: updated.tableLabel,
+        roomLabel: updated.roomLabel,
+      },
+      updated.id,
     );
+    await this.declineCompetingPendingReservations([
+      ...new Set([
+        ...competingPendingReservations.map((item) => item.id),
+        ...pendingAfterAcceptance
+          .filter(
+            (item) =>
+              item.status === ReservationStatus.PENDING_VENUE_CONFIRMATION,
+          )
+          .map((item) => item.id),
+      ]),
+    ]);
 
     void this.emitVenueLiveSync(updated.venueId, "reservation_accepted");
     void this.autoDisableVenueLiveIfNeeded(
@@ -2327,21 +2348,13 @@ export class ReservationsService implements OnModuleDestroy {
     }
 
     for (const reservationId of reservationIds) {
+      let transitionCount = 0;
       try {
-        const reservation = await this.prisma.reservation.findUnique({
-          where: { id: reservationId },
-          include: { venue: true },
-        });
-
-        if (
-          !reservation ||
-          reservation.status !== ReservationStatus.PENDING_VENUE_CONFIRMATION
-        ) {
-          continue;
-        }
-
-        const updated = await this.prisma.reservation.update({
-          where: { id: reservation.id },
+        const transition = await this.prisma.reservation.updateMany({
+          where: {
+            id: reservationId,
+            status: ReservationStatus.PENDING_VENUE_CONFIRMATION,
+          },
           data: {
             status: ReservationStatus.DECLINED,
             declinedAt: new Date(),
@@ -2349,22 +2362,59 @@ export class ReservationsService implements OnModuleDestroy {
             confirmationExpiresAt: null,
             notes: AUTO_DECLINE_TABLE_TAKEN_NOTE,
           },
+        });
+        transitionCount = transition.count;
+      } catch (error) {
+        this.logger.warn(
+          `Competing pending reservation ${reservationId} status transition failed: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+        continue;
+      }
+
+      if (!transitionCount) {
+        continue;
+      }
+
+      let updated;
+      try {
+        updated = await this.prisma.reservation.findUnique({
+          where: { id: reservationId },
           include: { venue: true },
         });
+      } catch (error) {
+        this.logger.warn(
+          `Competing pending reservation ${reservationId} reload failed: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+        continue;
+      }
+      if (!updated) continue;
 
+      try {
         await this.notifyCustomer(updated, {
           title: "Kafić je odbio zahtjev",
           body: `${updated.venue.name} nije mogao potvrditi ${customerFacingTableLabel(updated.tableLabel)} jer je stol u međuvremenu zauzet.`,
           type: "reservation_declined_table_taken",
         });
+      } catch (error) {
+        this.logger.warn(
+          `Competing pending reservation ${reservationId} customer notification failed: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
 
+      try {
         await this.paymentsService.voidForInactiveReservation(
-          reservation.id,
+          reservationId,
           "Reservation request was declined because the table was taken by another accepted reservation.",
         );
       } catch (error) {
         this.logger.warn(
-          `Competing pending reservation ${reservationId} cleanup failed: ${
+          `Competing pending reservation ${reservationId} payment void failed: ${
             error instanceof Error ? error.message : String(error)
           }`,
         );
