@@ -24,7 +24,7 @@ export class ReservationUnavailableSlotsQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(6)
+  @Max(12)
   partySize!: number;
 
   @IsOptional()

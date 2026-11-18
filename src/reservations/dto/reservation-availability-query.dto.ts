@@ -22,7 +22,7 @@ export class ReservationAvailabilityQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  @Max(6)
+  @Max(12)
   partySize!: number;
 
   @IsOptional()
