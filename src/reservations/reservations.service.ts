@@ -198,10 +198,10 @@ const NIGHT_CAFFE_LIVE_PRICING_BOOSTS: Record<
   { standardCents: number; largeCents: number; vipCents: number }
 > = {
   DEFAULT: { standardCents: 300, largeCents: 400, vipCents: 600 },
-  STRONG_DAY: { standardCents: 500, largeCents: 700, vipCents: 700 },
-  EVENT: { standardCents: 700, largeCents: 1000, vipCents: 1000 },
-  PREMIUM_STRONG_DAY: { standardCents: 800, largeCents: 1200, vipCents: 1200 },
-  PREMIUM_EVENT: { standardCents: 1000, largeCents: 1500, vipCents: 1500 },
+  STRONG_DAY: { standardCents: 1000, largeCents: 1500, vipCents: 2000 },
+  EVENT: { standardCents: 1000, largeCents: 1500, vipCents: 2000 },
+  PREMIUM_STRONG_DAY: { standardCents: 1000, largeCents: 1500, vipCents: 2000 },
+  PREMIUM_EVENT: { standardCents: 1000, largeCents: 1500, vipCents: 2000 },
 };
 const CLUB_LIVE_PRICING_BOOSTS: Record<
   LivePricingBoost,
