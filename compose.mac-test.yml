@@ -1,0 +1,19 @@
+name: chin-chin-mac-test
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: chin_chin_test
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${MAC_TEST_DB_PASSWORD:?Use --env-file .env.mac-test}
+    ports:
+      - "127.0.0.1:55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d chin_chin_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  pgdata:

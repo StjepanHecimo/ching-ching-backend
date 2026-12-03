@@ -51,7 +51,8 @@ async function bootstrap() {
   );
 
   const port = Number(process.env.APP_PORT ?? 4000);
-  await app.listen(port);
+  const host = process.env.APP_HOST ?? "0.0.0.0";
+  await app.listen(port, host);
 }
 
 void bootstrap();
