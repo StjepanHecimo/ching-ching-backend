@@ -93,6 +93,7 @@ type VenueReservationState = {
   venueType: string;
   advanceChinChinTableIds: string[];
   liveChinChinTableIds: string[];
+  manualLiveBoost: boolean;
   livePricingBoost: ConfiguredLivePricingPackage;
   liveStartedAt: Date | null;
   reservationWindowStartMinutes: number;
@@ -364,6 +365,7 @@ export class ReservationsService implements OnModuleDestroy {
         reservationType,
         slot.startAt,
         this.effectiveConfiguredLivePricingPackage(venue),
+        venue.manualLiveBoost,
       );
     await this.releaseExpiredReservationLocks(venueId);
     const tables = await this.filterTablesForReservationType(
@@ -520,6 +522,7 @@ export class ReservationsService implements OnModuleDestroy {
         reservationType,
         slot.startAt,
         this.effectiveConfiguredLivePricingPackage(venue),
+        venue.manualLiveBoost,
       );
     await this.releaseExpiredReservationLocks(venueId);
     const tables = await this.filterTablesForReservationType(
@@ -2861,6 +2864,23 @@ export class ReservationsService implements OnModuleDestroy {
     return this.serializeReservation(updated);
   }
 
+  async setManualLiveBoost(venueId: string, sessionStart: string, enabled: boolean) {
+    const venue = await this.getVenueReservationState(venueId);
+    if (!venue.isLive || venue.liveStartedAt?.toISOString() !== sessionStart) {
+      throw new ConflictException("Live sesija se promijenila. Osvježite popis.");
+    }
+    if (enabled && !(await this.venueHasEventForLiveBusinessDay(venueId, new Date()))) {
+      throw new ConflictException("Za ovu live sesiju nema eventa.");
+    }
+    const result = await this.prisma.venue.updateMany({
+      where: { id: venueId, isLive: true, liveStartedAt: venue.liveStartedAt },
+      data: { manualLiveBoost: enabled },
+    });
+    if (!result.count) throw new ConflictException("Live sesija je završila.");
+    void this.emitVenueLiveSync(venueId, "live_pricing_updated");
+    return { enabled };
+  }
+
   async getVenueLiveStatus(venueId: string) {
     await this.autoDisableVenueLiveIfNeeded(venueId, "live_status");
     const venue = await this.getVenueReservationState(venueId);
@@ -2893,6 +2913,7 @@ export class ReservationsService implements OnModuleDestroy {
         "LIVE",
         livePricingReferenceAt,
         configuredLivePricingBoost,
+        venue.manualLiveBoost,
       );
     return {
       id: venue.id,
@@ -3163,7 +3184,8 @@ export class ReservationsService implements OnModuleDestroy {
           : liveChinChinTableIds === undefined
             ? undefined
             : liveChinChinTableIds,
-        liveStartedAt: dto.isLive ? new Date() : undefined,
+        liveStartedAt: dto.isLive && !existingVenueIsEffectivelyLive ? new Date() : undefined,
+        manualLiveBoost: dto.isLive && existingVenueIsEffectivelyLive ? undefined : false,
         liveEndedAt: dto.isLive ? null : new Date(),
       },
     });
@@ -3181,6 +3203,7 @@ export class ReservationsService implements OnModuleDestroy {
         "LIVE",
         livePricingReferenceAt,
         configuredLivePricingBoost,
+        venue.manualLiveBoost,
       );
 
     const result = {
@@ -3649,6 +3672,7 @@ export class ReservationsService implements OnModuleDestroy {
         venueType: true,
         advanceChinChinTableIds: true,
         liveChinChinTableIds: true,
+        manualLiveBoost: true,
         livePricingBoost: true,
         liveStartedAt: true,
         reservationWindowStartMinutes: true,
@@ -3863,6 +3887,7 @@ export class ReservationsService implements OnModuleDestroy {
     type: "ADVANCE" | "LIVE",
     startAt: Date,
     configuredBoost: unknown,
+    manualLiveBoost: boolean,
   ): Promise<LivePricingBoost> {
     const normalizedConfiguredBoost =
       this.normalizeConfiguredLivePricingPackage(configuredBoost);
@@ -3870,6 +3895,9 @@ export class ReservationsService implements OnModuleDestroy {
       return "DEFAULT";
     }
 
+    if (manualLiveBoost && await this.venueHasEventForLiveBusinessDay(venueId, startAt)) {
+      return "PREMIUM_EVENT";
+    }
     return this.getAutomaticLivePricingBoostForSlot(
       venueId,
       startAt,
@@ -4856,6 +4884,7 @@ export class ReservationsService implements OnModuleDestroy {
       where: { id: venueId, isLive: true },
       data: {
         isLive: false,
+        manualLiveBoost: false,
         liveEndedAt: now,
       },
     });

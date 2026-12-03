@@ -199,6 +199,8 @@ export class SpaceLayoutsService {
         country: venue.country,
         venueType: this.normalizeVenueType(venue.venueType),
         isLive: venue.isLive,
+        liveStartedAt: venue.liveStartedAt,
+        manualLiveBoost: venue.manualLiveBoost,
         livePricingBoost: this.normalizeLivePricingBoost(
           venue.livePricingBoost,
         ),

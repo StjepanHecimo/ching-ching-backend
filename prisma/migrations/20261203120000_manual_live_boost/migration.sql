@@ -1,0 +1,1 @@
+ALTER TABLE "venues" ADD COLUMN "manualLiveBoost" BOOLEAN NOT NULL DEFAULT false;

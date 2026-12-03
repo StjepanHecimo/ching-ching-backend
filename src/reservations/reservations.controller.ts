@@ -11,6 +11,7 @@ import {
   Sse,
   UseGuards,
 } from "@nestjs/common";
+import { IsBoolean, IsISO8601 } from "class-validator";
 import { AuthenticatedRequest } from "../auth/authenticated-request";
 import { AdminRoles } from "../auth/decorators/admin-roles.decorator";
 import { AdminRolesGuard } from "../auth/guards/admin-roles.guard";
@@ -32,6 +33,14 @@ import {
 } from "../payments/dto/create-customer-problem-report.dto";
 import { CreateVenueRefundRequestDto } from "../payments/dto/create-venue-refund-request.dto";
 import { PaymentsService } from "../payments/payments.service";
+
+class ManualLiveBoostDto {
+  @IsBoolean()
+  enabled!: boolean;
+
+  @IsISO8601()
+  sessionStart!: string;
+}
 
 @Controller("reservations")
 export class ReservationsController {
@@ -304,6 +313,13 @@ export class ReservationsController {
   @AdminRoles(UserRole.ADMIN)
   adminVenueCheckInReservation(@Param("id") id: string) {
     return this.reservationsService.adminVenueCheckInReservation(id);
+  }
+
+  @Patch("preview/admin/venues/:venueId/live-boost")
+  @UseGuards(JwtAuthGuard, AdminRolesGuard)
+  @AdminRoles(UserRole.ADMIN)
+  setManualLiveBoost(@Param("venueId") venueId: string, @Body() dto: ManualLiveBoostDto) {
+    return this.reservationsService.setManualLiveBoost(venueId, dto.sessionStart, dto.enabled);
   }
 
   @Get("preview/venues/:venueId/live-status")
