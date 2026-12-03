@@ -364,7 +364,6 @@ export class ReservationsService implements OnModuleDestroy {
         reservationType,
         slot.startAt,
         this.effectiveConfiguredLivePricingPackage(venue),
-        venue.venueType,
       );
     await this.releaseExpiredReservationLocks(venueId);
     const tables = await this.filterTablesForReservationType(
@@ -521,7 +520,6 @@ export class ReservationsService implements OnModuleDestroy {
         reservationType,
         slot.startAt,
         this.effectiveConfiguredLivePricingPackage(venue),
-        venue.venueType,
       );
     await this.releaseExpiredReservationLocks(venueId);
     const tables = await this.filterTablesForReservationType(
@@ -2870,6 +2868,17 @@ export class ReservationsService implements OnModuleDestroy {
     const hasApprovedDocuments = await this.venueHasApprovedDocuments(venueId);
     const canGoLive = hasApprovedLayout && hasApprovedDocuments;
     const isLive = canGoLive ? venue.isLive : false;
+    const now = new Date();
+    const liveWindow = this.liveStartWindowStatus(
+      venue.liveReservationWindowStartMinutes,
+      venue.liveReservationWindowEndMinutes,
+      now,
+    );
+    const hasEventToday = await this.venueHasEventForLiveBusinessDay(
+      venueId,
+      now,
+    );
+    const liveStartAllowed = liveWindow.canStartNow && hasEventToday;
     const configuredLivePricingBoost =
       this.effectiveConfiguredLivePricingPackage(venue);
     const livePricingReferenceAt = new Date();
@@ -2877,7 +2886,6 @@ export class ReservationsService implements OnModuleDestroy {
       await this.getAutomaticLivePricingBoostForSlot(
         venueId,
         livePricingReferenceAt,
-        venue.venueType,
       );
     const effectiveLivePricingBoost =
       await this.getEffectiveLivePricingBoostForSlot(
@@ -2885,7 +2893,6 @@ export class ReservationsService implements OnModuleDestroy {
         "LIVE",
         livePricingReferenceAt,
         configuredLivePricingBoost,
-        venue.venueType,
       );
     return {
       id: venue.id,
@@ -2894,10 +2901,14 @@ export class ReservationsService implements OnModuleDestroy {
       documentsApproved: hasApprovedDocuments,
       canGoLive,
       liveRadiusMeters: this.liveReservationRadiusMeters,
-      liveStartWindow: this.liveStartWindowStatus(
-        venue.liveReservationWindowStartMinutes,
-        venue.liveReservationWindowEndMinutes,
-      ),
+      liveStartWindow: {
+        ...liveWindow,
+        canStartNow: liveStartAllowed,
+        hasEventToday,
+        message: !hasEventToday
+          ? "Live možete pokrenuti samo na dan kada objekt ima uneseni event."
+          : liveWindow.message,
+      },
       liveBlockReason: !hasApprovedLayout
         ? "LAYOUT_NOT_APPROVED"
         : !hasApprovedDocuments
@@ -3026,11 +3037,18 @@ export class ReservationsService implements OnModuleDestroy {
         existingVenue.liveReservationWindowEndMinutes,
     });
 
-    if (dto.isLive && !existingVenueIsEffectivelyLive) {
-      this.assertLiveStartWindowAllowed(
-        existingVenue.liveReservationWindowStartMinutes,
-        existingVenue.liveReservationWindowEndMinutes,
-      );
+    if (dto.isLive) {
+      if (!existingVenueIsEffectivelyLive) {
+        this.assertLiveStartWindowAllowed(
+          existingVenue.liveReservationWindowStartMinutes,
+          existingVenue.liveReservationWindowEndMinutes,
+        );
+      }
+      if (!(await this.venueHasEventForLiveBusinessDay(venueId, new Date()))) {
+        throw new BadRequestException(
+          "Live možete pokrenuti samo na dan kada objekt ima uneseni event.",
+        );
+      }
     }
 
     const requiresApprovedDocuments =
@@ -3156,7 +3174,6 @@ export class ReservationsService implements OnModuleDestroy {
       await this.getAutomaticLivePricingBoostForSlot(
         venueId,
         livePricingReferenceAt,
-        venue.venueType,
       );
     const effectiveLivePricingBoost =
       await this.getEffectiveLivePricingBoostForSlot(
@@ -3164,7 +3181,6 @@ export class ReservationsService implements OnModuleDestroy {
         "LIVE",
         livePricingReferenceAt,
         configuredLivePricingBoost,
-        venue.venueType,
       );
 
     const result = {
@@ -3215,6 +3231,9 @@ export class ReservationsService implements OnModuleDestroy {
         reason === "chin_chin_panel_updated" ||
         reason === "chin_chin_panel_events_updated"
       ) {
+        if (reason === "chin_chin_panel_events_updated") {
+          await this.autoDisableVenueLiveIfNeeded(venueId, reason);
+        }
         // A menu edit does not change occupancy. Customers batch these notices
         // for 15 seconds; avoid rebuilding the reservation snapshot on each save.
         this.venueLiveSyncSubject(venueId).next({
@@ -3844,18 +3863,16 @@ export class ReservationsService implements OnModuleDestroy {
     type: "ADVANCE" | "LIVE",
     startAt: Date,
     configuredBoost: unknown,
-    venueType: string,
   ): Promise<LivePricingBoost> {
     const normalizedConfiguredBoost =
       this.normalizeConfiguredLivePricingPackage(configuredBoost);
-    if (type !== "LIVE" || this.normalizeVenueType(venueType) !== "CLUB") {
+    if (type !== "LIVE") {
       return "DEFAULT";
     }
 
     return this.getAutomaticLivePricingBoostForSlot(
       venueId,
       startAt,
-      venueType,
       normalizedConfiguredBoost === "PREMIUM",
     );
   }
@@ -3863,13 +3880,8 @@ export class ReservationsService implements OnModuleDestroy {
   private async getAutomaticLivePricingBoostForSlot(
     venueId: string,
     startAt: Date,
-    venueType: string,
     hasPremiumPricingPackage = false,
   ): Promise<LivePricingBoost> {
-    if (this.normalizeVenueType(venueType) !== "CLUB") {
-      return "DEFAULT";
-    }
-
     const isPremiumLiveDay = this.isPremiumLiveBusinessDay(startAt);
     const hasEvent = await this.venueHasEventForLiveBusinessDay(
       venueId,
@@ -4535,7 +4547,7 @@ export class ReservationsService implements OnModuleDestroy {
     const endMinutes = this.effectiveLiveEndMinutes(
       liveReservationWindowEndMinutes,
     );
-    const enforced = this.isLiveStartWindowEnforced();
+    const enforced = true;
     return {
       enforced,
       startMinutes,
@@ -4545,7 +4557,6 @@ export class ReservationsService implements OnModuleDestroy {
       endLabel: this.formatMinutes(endMinutes),
       graceEndLabel: this.formatMinutes(endMinutes + LIVE_END_GRACE_MINUTES),
       canStartNow:
-        !enforced ||
         this.isMinuteInsideWindow(
           this.zagrebReservationWindowMinutes(now, startMinutes, endMinutes),
           startMinutes,
@@ -4581,12 +4592,6 @@ export class ReservationsService implements OnModuleDestroy {
     )}. Ako live ostane uključen, automatski se gasi u ${this.formatMinutes(
       endMinutes,
     )}.`;
-  }
-
-  private isLiveStartWindowEnforced() {
-    return (
-      this.configService.get<string>("LIVE_START_WINDOW_ENFORCED") !== "false"
-    );
   }
 
   private isMinuteInsideWindow(
@@ -4734,6 +4739,14 @@ export class ReservationsService implements OnModuleDestroy {
 
     if (!venue?.isLive) {
       return null;
+    }
+
+    if (!(await this.venueHasEventForLiveBusinessDay(venueId, new Date()))) {
+      return this.disableVenueLive(
+        venueId,
+        "live_auto_disabled_no_event_today",
+        trigger,
+      );
     }
 
     const liveTableIds = this.uniqueNonEmptyStrings(
